@@ -24,7 +24,7 @@ The **adapter** is the one the default route goes out by, so it follows a change
 Linux, including Raspberry Pi OS (Windows has not been tried). Needs a C++17 compiler, CMake, GLFW and OpenGL, and libcurl:
 
     sudo apt install build-essential cmake libglfw3-dev libgl-dev libcurl4-openssl-dev
-    git clone --recursive URL imtools        # Dear ImGui and nlohmann/json come as git submodules, pinned to the versions it was built with
+    git clone --recursive https://github.com/briefnotion/imtools.git        # Dear ImGui and nlohmann/json come as git submodules, pinned to the versions it was built with
     cd imtools/build
     ./m                                      # build  (./m test: build and run the tests, no window needed; ./m clean: remove what was built)
     ./install                                # build, then copy imnet and imclock to ~/.local/bin
