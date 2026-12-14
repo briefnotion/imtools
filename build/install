@@ -51,5 +51,11 @@ done
 
 case ":$PATH:" in
     *":$dir:"*) echo "run them with:  imnet, imclock" ;;
-    *) echo; echo "note: $dir is not in your PATH, so typing imnet will not find it yet.  Until then:  $dir/imnet" ;;
+    *)
+        echo
+        echo "note: $dir is not in your PATH, so typing imnet will not find it yet."
+        echo "Add it (then open a new terminal):"
+        echo "    echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile"
+        echo "Until then:  $dir/imnet"
+        ;;
 esac

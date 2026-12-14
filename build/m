@@ -18,11 +18,23 @@ fi
 command -v cmake >/dev/null 2>&1 || { echo "m: cmake is not installed (on Debian or Ubuntu: sudo apt install cmake)" >&2; exit 1; }
 command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || { echo "m: no C++ compiler (on Debian or Ubuntu: sudo apt install g++)" >&2; exit 1; }
 
+# Dear ImGui and nlohmann/json are git submodules: fetch them if the clone was made without them (the folders beside this one also do, see README.md)
+if [ ! -f ../third_party/imgui/imgui.h ] || [ ! -f ../third_party/json/include/nlohmann/json.hpp ]; then
+    if command -v git >/dev/null 2>&1 && [ -e ../.git ]; then
+        echo "m: fetching Dear ImGui and nlohmann/json (git submodules)"
+        git -C .. submodule update --init --depth 1 || echo "m: the fetch did not finish (no internet?)" >&2
+    fi
+    if [ ! -f ../third_party/imgui/imgui.h ] && [ ! -f ../../imterm/third_party/imgui/imgui.h ]; then
+        echo "m: ../third_party/imgui is missing (clone with: git clone --recursive URL, or in this clone: git submodule update --init)" >&2
+        exit 1
+    fi
+fi
+
 if ! cmake -S .. -B . >/dev/null 2>cmake_error.txt; then
     cat cmake_error.txt >&2
     rm -f cmake_error.txt
-    echo "m: cmake could not configure the build. It needs Dear ImGui and nlohmann/json (third_party/ or the folders beside this one: see README.md)," >&2
-    echo "   and GLFW and OpenGL development files (on Debian or Ubuntu: sudo apt install libglfw3-dev libgl-dev)" >&2
+    echo "m: cmake could not configure the build. It needs the GLFW, OpenGL and libcurl development files" >&2
+    echo "   (on Debian, Ubuntu or Raspberry Pi OS: sudo apt install libglfw3-dev libgl-dev libcurl4-openssl-dev)" >&2
     exit 1
 fi
 rm -f cmake_error.txt

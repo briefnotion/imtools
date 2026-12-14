@@ -1,3 +1,7 @@
 build/*
 !build/m
 !build/install
+
+# the Python sketches write their pictures here
+prototypes/scenery/out/
+__pycache__/
