@@ -1,0 +1,55 @@
+#!/bin/sh
+# Install the imtools tools so they can be run by name from any prompt. Run it from this directory:   ./install
+#   ./install            builds them (with ./m), then copies them to ~/.local/bin (or /usr/local/bin if you are root)
+#   ./install --system   the same, but into /usr/local/bin for everyone (asks for sudo)
+#   ./install DIR        the same, into DIR
+#   ./install --remove   take them away again (from the same place the options above would choose)
+set -e
+cd "$(dirname "$0")"
+tools="imnet"
+
+mode=user
+dir=
+remove=no
+for arg in "$@"; do
+    case "$arg" in
+        --system) mode=system ;;
+        --remove|--uninstall) remove=yes ;;
+        -h|--help) sed -n '2,7p' "./$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "install: unknown option $arg (see ./install --help)" >&2; exit 2 ;;
+        *) dir="$arg" ;;
+    esac
+done
+
+if [ -z "$dir" ]; then
+    if [ "$mode" = system ] || [ "$(id -u)" = 0 ]; then dir=/usr/local/bin; else dir="${HOME:?install: HOME is not set}/.local/bin"; fi
+fi
+case "$dir" in /*) ;; *) dir="$(pwd)/$dir" ;; esac
+
+as_needed() {
+    probe="$dir"
+    while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
+    if [ -w "$probe" ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then echo "install: $dir needs sudo"; sudo "$@"; else echo "install: cannot write to $dir (and there is no sudo)" >&2; exit 1; fi
+}
+
+if [ "$remove" = yes ]; then
+    for tool in $tools; do
+        if [ -e "$dir/$tool" ]; then as_needed rm -f "$dir/$tool"; echo "removed $dir/$tool"; else echo "nothing to remove: $dir/$tool does not exist"; fi
+    done
+    exit 0
+fi
+
+./m
+as_needed mkdir -p "$dir"
+for tool in $tools; do
+    [ -x "./$tool" ] || { echo "install: the build did not make ./$tool" >&2; exit 1; }
+    as_needed cp "./$tool" "$dir/.$tool.new"
+    as_needed chmod 755 "$dir/.$tool.new"
+    as_needed mv -f "$dir/.$tool.new" "$dir/$tool"
+    echo "installed: $dir/$tool"
+done
+
+case ":$PATH:" in
+    *":$dir:"*) echo "run it with:  imnet" ;;
+    *) echo; echo "note: $dir is not in your PATH, so typing imnet will not find it yet.  Until then:  $dir/imnet" ;;
+esac

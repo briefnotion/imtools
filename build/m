@@ -1,0 +1,37 @@
+#!/bin/sh
+# Build (or rebuild) the imtools tools. Run it from this directory:   ./m
+#   ./m          build everything (configures first if needed)
+#   ./m test     build it, then run the tests (no window needed)
+#   ./m clean    remove what was built (the scripts stay)
+# The programs end up here: ./imnet ...
+set -e
+cd "$(dirname "$0")"
+
+jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+
+if [ "$1" = "clean" ]; then
+    find . -mindepth 1 -maxdepth 1 ! -name m ! -name install -exec rm -rf {} +
+    echo "cleaned"
+    exit 0
+fi
+
+command -v cmake >/dev/null 2>&1 || { echo "m: cmake is not installed (on Debian or Ubuntu: sudo apt install cmake)" >&2; exit 1; }
+command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || { echo "m: no C++ compiler (on Debian or Ubuntu: sudo apt install g++)" >&2; exit 1; }
+
+if ! cmake -S .. -B . >/dev/null 2>cmake_error.txt; then
+    cat cmake_error.txt >&2
+    rm -f cmake_error.txt
+    echo "m: cmake could not configure the build. It needs Dear ImGui and nlohmann/json (third_party/ or the folders beside this one: see README.md)," >&2
+    echo "   and GLFW and OpenGL development files (on Debian or Ubuntu: sudo apt install libglfw3-dev libgl-dev)" >&2
+    exit 1
+fi
+rm -f cmake_error.txt
+
+cmake --build . -j "$jobs"
+
+if [ "$1" = "test" ]; then
+    ctest --output-on-failure
+else
+    echo
+    for tool in imnet; do echo "built: $(pwd)/$tool"; done
+fi
