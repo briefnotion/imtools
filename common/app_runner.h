@@ -28,6 +28,22 @@ int run_tool(TOOL &Tool, int Argc, char **Argv);
 //  For looks (a backdrop, a gauge's face); not for a colour that means something.
 ImU32 ink(ImU32 Color);
 
+// Text at a size of its own, for as long as this lives: `{ imtools::TEXT_SIZE big(120); list->AddText(...); }`.  Pixels are the screen's pixels (the host's
+//  text-size hint is allowed for); the font is the program's scalable one on ImGui 1.92 or newer, and scaled bitmap letters before that.  Keep to few
+//  different sizes (each is made once and kept).
+class TEXT_SIZE
+{
+ public:
+  explicit TEXT_SIZE(float Pixels);
+  ~TEXT_SIZE();
+ private:
+  float OLD_SCALE = 1.0f;
+};
+
+// For a tool with nothing to press (a clock): call from frame() each frame to say where a tap asks "Close <tool>?" (the clock's face, for instance).  A tap
+//  anywhere else does nothing.  Not calling it means the tool has no such area.  Min and Max are the corners, in the window's pixels.
+void close_tap_area(ImVec2 Min, ImVec2 Max);
+
 // The tool's one window, filling the screen: no title bar, no moving or resizing.  Call End() after it, as for Begin().
 bool begin_fullscreen(const char *Id);
 

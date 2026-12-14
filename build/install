@@ -6,7 +6,7 @@
 #   ./install --remove   take them away again (from the same place the options above would choose)
 set -e
 cd "$(dirname "$0")"
-tools="imnet"
+tools="imnet imclock"
 
 mode=user
 dir=
@@ -50,6 +50,6 @@ for tool in $tools; do
 done
 
 case ":$PATH:" in
-    *":$dir:"*) echo "run it with:  imnet" ;;
+    *":$dir:"*) echo "run them with:  imnet, imclock" ;;
     *) echo; echo "note: $dir is not in your PATH, so typing imnet will not find it yet.  Until then:  $dir/imnet" ;;
 esac

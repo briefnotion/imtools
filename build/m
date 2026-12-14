@@ -33,5 +33,5 @@ if [ "$1" = "test" ]; then
     ctest --output-on-failure
 else
     echo
-    for tool in imnet; do echo "built: $(pwd)/$tool"; done
+    for tool in imnet imclock; do echo "built: $(pwd)/$tool"; done
 fi
