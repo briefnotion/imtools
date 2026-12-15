@@ -911,6 +911,27 @@ void ImGui_ImplImterm_Shutdown()
     return;
   }
   write_all(encode_bye());
+  // The console stops sending when it has read the bye, a moment from now; what it sent before that is still on its way, or waiting
+  //  here unread.  Read it off while the terminal is still quiet (raw, no echo), then give the terminal back and drop what is left:
+  //  otherwise it would be printed at the prompt, and the shell would take it as typing.
+  if (G.RAW)
+  {
+    const std::chrono::steady_clock::time_point give_up = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    for (int quiet_for = 0; quiet_for < 6 && std::chrono::steady_clock::now() < give_up;)
+    {
+      pollfd p {STDIN_FILENO, POLLIN, 0};
+      char scrap[512];
+      if (::poll(&p, 1, 10) > 0 && (p.revents & POLLIN) != 0 && ::read(STDIN_FILENO, scrap, sizeof scrap) > 0)
+      {
+        quiet_for = 0;
+      }
+      else
+      {
+        quiet_for++;                      // (10 ms at a time: 60 ms of quiet is enough, and nothing waits longer than half a second)
+      }
+    }
+    ::tcflush(STDIN_FILENO, TCIFLUSH);
+  }
   give_back_terminal();
   ::sigaction(SIGINT, &G.OLD_INT, nullptr);
   ::sigaction(SIGTERM, &G.OLD_TERM, nullptr);
