@@ -47,6 +47,11 @@ static void weather()
 {
   CHECK(imclock::weather_url(37.6912, -97.3401, false).find("latitude=37.69&longitude=-97.34") != std::string::npos);
   CHECK(imclock::weather_url(1, 2, true).find("temperature_unit=celsius") != std::string::npos);
+  CHECK(imclock::weather_url(1, 2, true).find("wind_speed_unit=kmh") != std::string::npos && imclock::weather_url(1, 2, false).find("wind_speed_unit=mph") != std::string::npos);
+  CHECK(imclock::weather_url(1, 2, false).find("wind_direction_10m") != std::string::npos);
+  CHECK(imclock::compass_point(0) == "N" && imclock::compass_point(22.4) == "N" && imclock::compass_point(22.6) == "NE" && imclock::compass_point(90) == "E" &&
+        imclock::compass_point(225) == "SW" && imclock::compass_point(270) == "W" && imclock::compass_point(315) == "NW" && imclock::compass_point(359) == "N" &&
+        imclock::compass_point(-45) == "NW" && imclock::compass_point(720 + 180) == "S");
   CHECK(imclock::sky_of_code(0) == imclock::SKY::CLEAR && imclock::sky_of_code(2) == imclock::SKY::PARTLY && imclock::sky_of_code(63) == imclock::SKY::RAIN &&
         imclock::sky_of_code(73) == imclock::SKY::SNOW && imclock::sky_of_code(95) == imclock::SKY::STORM && imclock::sky_of_code(45) == imclock::SKY::FOG);
 
@@ -61,6 +66,16 @@ static void weather()
   const auto ahead = imclock::hours_ahead(w, 3700, 3);              // now is just after 01:00: the next whole hours are 02:00 (no value), 03:00, 04:00 ...
   CHECK(ahead.size() == 3 && ahead[0].AT == 10800 && ahead[2].AT == 18000);
   CHECK(imclock::hours_ahead(w, 3600 * 100, 3).empty());
+  CHECK(w.HAVE_WIND == false);                                      // (this page has no wind: none is shown)
+  const std::string windy = R"({"current":{"time":3600,"temperature_2m":54.3,"weather_code":2,"wind_speed_10m":12.4,"wind_direction_10m":315},
+    "hourly":{"time":[0,3600],"temperature_2m":[50,54]}})";
+  CHECK(imclock::parse_weather(windy, w, problem) && w.HAVE_WIND && std::fabs(w.WIND_SPEED - 12.4) < 1e-9 && std::fabs(w.WIND_FROM_DEG - 315) < 1e-9);
+  CHECK(imclock::parse_weather(R"({"current":{"temperature_2m":54,"wind_speed_10m":3,"wind_direction_10m":-90},"hourly":{"time":[0],"temperature_2m":[50]}})", w, problem) &&
+        std::fabs(w.WIND_FROM_DEG - 270) < 1e-9);                   // (a direction is always 0 to under 360)
+  CHECK(imclock::parse_weather(R"({"current":{"temperature_2m":54,"wind_speed_10m":"fast","wind_direction_10m":10},"hourly":{"time":[0],"temperature_2m":[50]}})", w, problem) &&
+        w.HAVE_WIND == false);
+  CHECK(imclock::parse_weather(R"({"current":{"temperature_2m":54,"wind_speed_10m":-5,"wind_direction_10m":10},"hourly":{"time":[0],"temperature_2m":[50]}})", w, problem) &&
+        w.HAVE_WIND == false);
   CHECK(imclock::parse_weather("{}", w, problem) == false);
   CHECK(imclock::parse_weather(R"({"current":{"temperature_2m":"warm"},"hourly":{"time":[],"temperature_2m":[]}})", w, problem) == false);
   CHECK(imclock::parse_weather("<html>", w, problem) == false);

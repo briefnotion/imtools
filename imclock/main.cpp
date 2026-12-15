@@ -79,24 +79,6 @@ std::string hour_label(double At, bool H24)        // "3p", "12a", "15"
   return std::to_string(hour) + (local.tm_hour < 12 ? "a" : "p");
 }
 
-// The text cut (on a letter's edge, with "...") to fit this width at the size in force.
-std::string fit(const std::string &Text, float Width)
-{
-  if (ImGui::CalcTextSize(Text.c_str()).x <= Width)
-  {
-    return Text;
-  }
-  std::string cut = Text;
-  while (cut.empty() == false && ImGui::CalcTextSize((cut + "...").c_str()).x > Width)
-  {
-    do
-    {
-      cut.pop_back();
-    } while (cut.empty() == false && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80);   // (not in the middle of a UTF-8 letter)
-  }
-  return cut + "...";
-}
-
 class CANVAS                                        // drawing in the window's own pixels, with text sized and placed by its centre or its left
 {
  public:
@@ -107,19 +89,31 @@ class CANVAS                                        // drawing in the window's o
   ImU32 text_colour() const { return ImGui::GetColorU32(ImGuiCol_Text); }
   ImU32 dim_colour() const { return ImGui::GetColorU32(ImGuiCol_TextDisabled); }
 
-  // Returns the width drawn.  Pixels is the size; the text is shrunk (never grown) to fit Max_width when that is given.
-  float text(float X, float Y, const std::string &Text, float Pixels, ImU32 Colour, float Max_width = 0, bool Centre = false)
+  // How far bold text is smeared (the font has no bold of its own): about a fiftieth of its height, at least a pixel.
+  static float bold_offset(float Pixels) { return std::max(1.0f, std::round(Pixels * 0.022f)); }
+
+  // Returns the width drawn.  Pixels is the size; the text is shrunk (never grown) to fit Max_width when that is given.  Bold is the same
+  //  letters drawn again a little to the right and below (the width returned does not count the smear).
+  float text(float X, float Y, const std::string &Text, float Pixels, ImU32 Colour, float Max_width = 0, bool Centre = false, bool Bold = false)
   {
     imtools::TEXT_SIZE size(Pixels);
     float width = ImGui::CalcTextSize(Text.c_str()).x;
+    float shown = Pixels;
     if (Max_width > 0 && width > Max_width)
     {
-      imtools::TEXT_SIZE smaller(std::max(8.0f, std::floor(Pixels * Max_width / width)));
-      width = ImGui::CalcTextSize(Text.c_str()).x;
-      LIST->AddText(ImVec2(Centre ? X - width / 2 : X, Y), Colour, Text.c_str());
-      return width;
+      shown = std::max(8.0f, std::floor(Pixels * Max_width / width));
     }
-    LIST->AddText(ImVec2(Centre ? X - width / 2 : X, Y), Colour, Text.c_str());
+    imtools::TEXT_SIZE smaller(shown);
+    width = ImGui::CalcTextSize(Text.c_str()).x;
+    const ImVec2 at(Centre ? X - width / 2 : X, Y);
+    LIST->AddText(at, Colour, Text.c_str());
+    if (Bold)
+    {
+      const float o = bold_offset(shown);
+      LIST->AddText(ImVec2(at.x + o, at.y), Colour, Text.c_str());
+      LIST->AddText(ImVec2(at.x, at.y + o * 0.5f), Colour, Text.c_str());
+      LIST->AddText(ImVec2(at.x + o, at.y + o * 0.5f), Colour, Text.c_str());
+    }
     return width;
   }
 
@@ -529,13 +523,90 @@ class IMCLOCK : public imtools::TOOL
     }
   }
 
+  // The words of one alert: its headline usually says the event again ("Tornado Watch in effect until ..."): then it alone is the line.
+  static std::string alert_words(const ALERT &Alert)
+  {
+    std::string line = Alert.EVENT;
+    if (Alert.HEADLINE.empty() == false)
+    {
+      line = Alert.HEADLINE.find(line) != std::string::npos ? Alert.HEADLINE : line + ": " + Alert.HEADLINE;
+    }
+    return line;
+  }
+
+  // The height the text takes at this size when it is wrapped at Wrap (the size in force is the caller's).
+  static float wrapped_height(const std::string &Text, float Wrap)
+  {
+    return ImGui::CalcTextSize(Text.c_str(), nullptr, false, Wrap).y;
+  }
+
+  // Draws the alerts in a box from Y down; returns the height the box and the gap after it took.
+  float draw_alerts(CANVAS &C, const std::vector<ALERT> &Alerts, float Margin, float Y, float W, float H)
+  {
+    ImDrawList *list = C.list();
+    const float biggest = std::round(0.050f * H);
+    const float smallest = std::max(9.0f, std::round(0.028f * H));
+    const float most_height = 0.30f * H;                       // (the clock and the weather keep the rest)
+    const float wrap_for = W - 2 * Margin;
+
+    std::string text;
+    float size = biggest;
+    bool fits = false;
+    // First all of them, at the biggest size that fits; then fewer of them at the smallest.
+    for (size_t shown = Alerts.size(); shown >= 1 && fits == false; shown--)
+    {
+      text.clear();
+      for (size_t i = 0; i < shown; i++)
+      {
+        text += (i == 0 ? "" : "\n") + alert_words(Alerts[i]);
+      }
+      if (shown < Alerts.size())
+      {
+        text += "\n(+" + std::to_string(Alerts.size() - shown) + " more)";
+      }
+      for (size = biggest; size >= smallest; size -= 1.0f)
+      {
+        imtools::TEXT_SIZE sized(size);
+        if (wrapped_height(text, wrap_for - size) + size <= most_height)
+        {
+          fits = true;
+          break;
+        }
+      }
+      if (shown == 1)
+      {
+        break;
+      }
+    }
+    size = std::max(size, smallest);
+    imtools::TEXT_SIZE sized(size);
+    if (fits == false)
+    {
+      // One alert, longer than the room at the smallest size: cut it (on a letter's edge) and say so.
+      while (text.size() > 8 && wrapped_height(text, wrap_for - size) + size > most_height)
+      {
+        text.resize(text.size() - std::max<size_t>(1, text.size() / 40));
+        while (text.empty() == false && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80)
+        {
+          text.pop_back();
+        }
+      }
+      text += "...";
+    }
+    const float wrap = wrap_for - size;
+    const float height = wrapped_height(text, wrap) + size;
+    list->AddRectFilled(ImVec2(Margin, Y), ImVec2(W - Margin, Y + height), IM_COL32(235, 125, 55, 50), 6.0f);
+    list->AddRect(ImVec2(Margin, Y), ImVec2(W - Margin, Y + height), COLOUR_ALERT, 6.0f, 0, 1.5f);
+    list->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(Margin + size * 0.5f, Y + size * 0.5f), COLOUR_ALERT, text.c_str(), nullptr, wrap);
+    return height + Margin * 0.5f;
+  }
+
   void draw(const SNAPSHOT *Snap, double Now)
   {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const float W = size.x;
     const float H = size.y;
     CANVAS c;
-    ImDrawList *list = c.list();
     const float margin = std::round(0.035f * std::min(W, H));
 
     // A rule under every row keeps the rows apart without boxes: very dim, as the host's borders are.
@@ -547,36 +618,29 @@ class IMCLOCK : public imtools::TOOL
     gps_light(c, Snap, W - margin, y, small);
     y += small * 1.5f;
 
-    // An alert, if there is one: its own colour, as it means something.
+    // The alerts, if there are any: their own colour, as they mean something.  All of the words are shown, wrapped on as many lines as they
+    //  need: the letters get smaller as there is more to say (down to a size that can still be read), then the last alerts are left to
+    //  "(+N more)", and only a single alert that is longer than that is cut.
     if (Snap != nullptr && Snap->ALERTS.empty() == false)
     {
-      const float alert_size = std::round(0.050f * H);
-      const float height = alert_size * 1.5f;
-      list->AddRectFilled(ImVec2(margin, y), ImVec2(W - margin, y + height), IM_COL32(235, 125, 55, 50), 6.0f);
-      list->AddRect(ImVec2(margin, y), ImVec2(W - margin, y + height), COLOUR_ALERT, 6.0f, 0, 1.5f);
-      // The headline usually says the event again ("Tornado Watch in effect until ..."): then it alone is the line.
-      std::string line = Snap->ALERTS[0].EVENT;
-      const std::string &headline = Snap->ALERTS[0].HEADLINE;
-      if (headline.empty() == false)
-      {
-        line = headline.find(line) != std::string::npos ? headline : line + ": " + headline;
-      }
-      if (Snap->ALERTS.size() > 1)
-      {
-        line += "  (+" + std::to_string(Snap->ALERTS.size() - 1) + " more)";
-      }
-      imtools::TEXT_SIZE sized(alert_size);
-      line = fit(line, W - 2 * margin - alert_size);
-      list->AddText(ImVec2(margin + alert_size * 0.5f, y + alert_size * 0.25f), COLOUR_ALERT, line.c_str());
-      y += height + margin * 0.5f;
+      y += draw_alerts(c, Snap->ALERTS, margin, y, W, H);
     }
 
     const bool have_weather = Snap != nullptr && Snap->FORECAST.VALID;
-    const float strip_height = have_weather ? 0.27f * H : 0.0f;
-    const float weather_row = have_weather ? 0.14f * H : 0.0f;
+    float strip_height = have_weather ? 0.27f * H : 0.0f;
+    float weather_row = have_weather ? 0.14f * H : 0.0f;
     const float gap = have_weather ? margin * 0.5f : 0.0f;
     const float status_height = std::round(0.040f * H);
     const float bottom = H - margin;
+    // Big alerts take room from the clock: the weather below gives some of its own height back, so that the clock is not squeezed to nothing.
+    if (have_weather)
+    {
+      const float wanted_for_clock = 0.26f * H;
+      const float spare = bottom - status_height - y - 2 * gap - wanted_for_clock;
+      const float shrink = std::clamp(spare / (strip_height + weather_row), 0.6f, 1.0f);
+      strip_height *= shrink;
+      weather_row *= shrink;
+    }
     // The clock and the date take what the rest leaves: the clock's size follows the height left, and shrinks for a narrow window.
     const float free_height = bottom - status_height - strip_height - weather_row - y - 2 * gap;
     float clock_pixels = std::round(std::min(free_height * 0.70f, 0.42f * H));
@@ -605,12 +669,12 @@ class IMCLOCK : public imtools::TOOL
     std::snprintf(seconds, sizeof(seconds), "%02d", local.tm_sec);
     const float seconds_pixels = std::round(clock_pixels * 0.30f);
     const float ampm_pixels = std::round(clock_pixels * 0.20f);
-    const float time_width = c.width_of(time_text, clock_pixels);
+    const float time_width = c.width_of(time_text, clock_pixels) + CANVAS::bold_offset(clock_pixels);
     const float side_width = std::max(c.width_of(seconds, seconds_pixels), c.width_of(ampm, ampm_pixels)) + clock_pixels * 0.08f;
     const float left = (W - (time_width + side_width)) / 2;
     const float clock_top = top;
     const float block_centre = top + block / 2;
-    c.text(left, top, time_text, clock_pixels, c.text_colour());
+    c.text(left, top, time_text, clock_pixels, c.text_colour(), 0, false, true);
     // A tap on the clock asks "Close imclock?" (the time and its seconds, and some room round them for a finger); a tap elsewhere does nothing.
     const float room = 0.04f * H;
     imtools::close_tap_area(ImVec2(left - room, top - room), ImVec2(left + time_width + side_width + room, top + clock_pixels * 1.05f + room));
@@ -645,7 +709,7 @@ class IMCLOCK : public imtools::TOOL
     char date[64];
     std::strftime(date, sizeof(date), "%A, %B ", &local);
     const std::string date_text = std::string(date) + std::to_string(local.tm_mday);
-    c.text(W / 2, top, date_text, date_pixels, c.text_colour(), W - 2 * margin, true);
+    c.text(W / 2, top, date_text, date_pixels, c.text_colour(), W - 2 * margin, true, true);
 
     // The weather where we are, then the hours ahead.
     if (have_weather)
@@ -881,11 +945,16 @@ class IMCLOCK : public imtools::TOOL
   {
     using namespace imterm_theme;
     const float picture = Height * 1.15f;
-    draw_sky(C, Snap.FORECAST.NOW_SKY, ImVec2(Left + picture * 0.5f, Top + Height * 0.5f), picture);
     char temp[32];
     std::snprintf(temp, sizeof(temp), "%.0f\xC2\xB0%s", Snap.FORECAST.NOW_TEMP, SETTINGS.CELSIUS ? "C" : "F");
     const float temp_pixels = std::round(Height * 0.95f);
-    C.text(Left + picture * 1.1f, Top + Height * 0.5f - temp_pixels * 0.5f, temp, temp_pixels, C.text_colour());
+    // The sun's day (below) takes the right; the picture and the temperature sit in the middle of the window, under the date, or as near
+    //  the middle as the sun's bar leaves room.
+    const float bar_room = std::min((Right - Left) * 0.36f, 4.0f * Height * 2.2f);
+    const float pair_width = picture * 1.1f + C.width_of(temp, temp_pixels);
+    const float pair_left = std::max(Left, std::min((Left + Right) / 2 - pair_width / 2, Right - bar_room - pair_width - Height * 0.3f));
+    draw_sky(C, Snap.FORECAST.NOW_SKY, ImVec2(pair_left + picture * 0.5f, Top + Height * 0.5f), picture);
+    C.text(pair_left + picture * 1.1f, Top + Height * 0.5f - temp_pixels * 0.5f, temp, temp_pixels, C.text_colour());
 
     // The sun's day, as a bar of the 24 hours with the daylight lit and now marked: from the position, with no page needed.
     const SUN sun = sun_today(Snap.LAT, Snap.LON, Now);
@@ -918,15 +987,66 @@ class IMCLOCK : public imtools::TOOL
     list->AddRectFilled(ImVec2(now_x - 2, bar_y - bar_height * 0.5f), ImVec2(now_x + 2, bar_y + bar_height * 1.5f), C.text_colour());
   }
 
+  // The wind now: a ring with north marked and an arrow that points the way the wind is blowing, the speed, and where it comes from.
+  void wind_indicator(CANVAS &C, const WEATHER &Weather, float Left, float Top, float Width, float Height)
+  {
+    if (Weather.HAVE_WIND == false)
+    {
+      return;
+    }
+    ImDrawList *list = C.list();
+    const ImU32 ring = C.dim_colour();
+    const ImU32 arrow = C.text_colour();
+    const float r = std::min(Height * 0.34f, Width * 0.30f);
+    const ImVec2 centre(Left + r + Width * 0.03f, Top + Height * 0.52f);
+    list->AddCircle(centre, r, ring, 40, std::max(1.5f, r * 0.07f));
+    const float letter = std::round(Height * 0.14f);
+    C.text(centre.x, centre.y - r - letter * 1.15f, "N", letter, ring, 0, true);
+
+    const bool calm = Weather.WIND_SPEED < 1.0;
+    if (calm)
+    {
+      list->AddCircleFilled(centre, std::max(2.5f, r * 0.12f), arrow, 12);
+    }
+    else
+    {
+      const float toward = (float)((Weather.WIND_FROM_DEG + 180.0) * 3.14159265358979323846 / 180.0);
+      const ImVec2 along(std::sin(toward), -std::cos(toward));            // (north is up on the screen)
+      const ImVec2 across(-along.y, along.x);
+      const ImVec2 tail(centre.x - along.x * r * 0.72f, centre.y - along.y * r * 0.72f);
+      const ImVec2 tip(centre.x + along.x * r * 0.92f, centre.y + along.y * r * 0.92f);
+      const ImVec2 neck(centre.x + along.x * r * 0.38f, centre.y + along.y * r * 0.38f);
+      list->AddLine(tail, neck, arrow, std::max(2.5f, r * 0.17f));
+      list->AddTriangleFilled(tip, ImVec2(neck.x + across.x * r * 0.32f, neck.y + across.y * r * 0.32f),
+                              ImVec2(neck.x - across.x * r * 0.32f, neck.y - across.y * r * 0.32f), arrow);
+    }
+
+    const float text_left = centre.x + r + Width * 0.07f;
+    const float room = Left + Width - text_left;
+    if (room < Height * 0.2f)
+    {
+      return;
+    }
+    char speed[16];
+    std::snprintf(speed, sizeof(speed), "%.0f", Weather.WIND_SPEED);
+    C.text(text_left, Top + Height * 0.18f, speed, std::round(Height * 0.30f), C.text_colour(), room);
+    C.text(text_left, Top + Height * 0.50f, SETTINGS.CELSIUS ? "km/h" : "mph", std::round(Height * 0.16f), C.dim_colour(), room);
+    C.text(text_left, Top + Height * 0.68f, calm ? "calm" : "from " + compass_point(Weather.WIND_FROM_DEG), std::round(Height * 0.15f), C.dim_colour(), room);
+  }
+
   void forecast_strip(CANVAS &C, const SNAPSHOT &Snap, double Now, float Left, float Top, float Right, float Height)
   {
     using namespace imterm_theme;
     const std::vector<HOUR> hours = hours_ahead(Snap.FORECAST, Now, HOURS);
     if (hours.empty())
     {
+      wind_indicator(C, Snap.FORECAST, Left, Top, (Right - Left) * 0.20f, Height);
       return;
     }
     ImDrawList *list = C.list();
+    const float wind_room = (Right - Left) * 0.20f;
+    wind_indicator(C, Snap.FORECAST, Left, Top, wind_room, Height);
+    Left += wind_room;                                  // (the hours start a fifth of the way in)
     const float column = (Right - Left) / (float)hours.size();
     const float number_pixels = std::round(std::min(Height * 0.20f, column * 0.42f));
     const float label_pixels = std::round(std::min(Height * 0.17f, column * 0.38f));

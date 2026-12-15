@@ -2,7 +2,8 @@
 # A stand-in for the internet, for imclock's tests and screen scripts:  imclock --through tests/fake_net.sh
 # It is run as  fake_net.sh URL  and prints the page for it (exit 0), or exit 4 for "404", or any other code for "failed".
 # The place search answers for "wich" (two places), "lon" (two), "many" (eight), "slow" (after 2 s), "fail" (fails); anything else finds nothing.
-# Environment:  FAKE_OFFLINE=1  nothing answers;  FAKE_ALERTS=none (default) | tornado | outside (the alerts service has no answer for this place)
+# Environment:  FAKE_OFFLINE=1  nothing answers;  FAKE_ALERTS=none (default) | tornado | long (three, one very long) | outside (the alerts service has no answer for this place)
+#  FAKE_WIND_SPEED (default 14.2) and FAKE_WIND_FROM (degrees, default 315) set the wind
 case "$1" in
   probe://*)
     [ "${FAKE_OFFLINE:-0}" = 1 ] && exit 1
@@ -21,7 +22,7 @@ case "$1" in
       times="$times${times:+,}$t"; temps="$temps${temps:+,}$temp"; rains="$rains${rains:+,}$rain"
       i=$(( i + 1 ))
     done
-    printf '{"current":{"time":%s,"temperature_2m":61.4,"weather_code":2},"hourly":{"time":[%s],"temperature_2m":[%s],"precipitation_probability":[%s]}}\n' "$now" "$times" "$temps" "$rains" ;;
+    printf '{"current":{"time":%s,"temperature_2m":61.4,"weather_code":2,"wind_speed_10m":%s,"wind_direction_10m":%s},"hourly":{"time":[%s],"temperature_2m":[%s],"precipitation_probability":[%s]}}\n' "$now" "${FAKE_WIND_SPEED:-14.2}" "${FAKE_WIND_FROM:-315}" "$times" "$temps" "$rains" ;;
   https://geocoding-api.open-meteo.com/*)
     [ "${FAKE_OFFLINE:-0}" = 1 ] && exit 1
     q=$(printf '%s' "$1" | sed -n 's/.*[?&]name=\([^&]*\).*/\1/p' | tr 'A-Z' 'a-z')
@@ -37,6 +38,7 @@ case "$1" in
     [ "${FAKE_OFFLINE:-0}" = 1 ] && exit 1
     case "${FAKE_ALERTS:-none}" in
       tornado) echo '{"features":[{"properties":{"event":"Wind Advisory","severity":"Minor","headline":"Wind Advisory issued until 6 PM CST"}},{"properties":{"event":"Tornado Watch","severity":"Severe","headline":"Tornado Watch in effect until 9 PM CST for Sedgwick County"}}]}' ;;
+      long) echo '{"features":[{"properties":{"event":"Tornado Warning","severity":"Extreme","headline":"Tornado Warning issued December 15 at 3:41PM CST until 4:30PM CST by NWS Wichita KS for Sedgwick, Sumner, Harvey and Butler Counties in south central Kansas, including the cities of Wichita, Derby, Newton, El Dorado, Haysville, Park City and Valley Center"}},{"properties":{"event":"Severe Thunderstorm Watch","severity":"Severe","headline":"Severe Thunderstorm Watch in effect until 9 PM CST for the following areas in Kansas: Butler, Cowley, Harper, Harvey, Kingman, Reno, Sedgwick, Sumner"}},{"properties":{"event":"Wind Advisory","severity":"Minor","headline":"Wind Advisory issued until 6 PM CST"}}]}' ;;
       outside) exit 4 ;;
       *) echo '{"features":[]}' ;;
     esac ;;

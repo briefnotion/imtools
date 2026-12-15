@@ -104,13 +104,24 @@ SKY sky_of_code(int Code)
   return SKY::CLOUDY;
 }
 
+std::string compass_point(double Degrees)
+{
+  static const char *const points[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+  if (std::isfinite(Degrees) == false)
+  {
+    return "N";
+  }
+  const double wrapped = std::fmod(std::fmod(Degrees, 360.0) + 360.0, 360.0);
+  return points[(int)std::floor((wrapped + 22.5) / 45.0) % 8];
+}
+
 std::string weather_url(double Lat, double Lon, bool Celsius)
 {
   char url[400];
   std::snprintf(url, sizeof(url),
-                "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code"
-                "&hourly=temperature_2m,precipitation_probability&temperature_unit=%s&timeformat=unixtime&timezone=GMT&forecast_days=3",
-                Lat, Lon, Celsius ? "celsius" : "fahrenheit");
+                "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m"
+                "&hourly=temperature_2m,precipitation_probability&temperature_unit=%s&wind_speed_unit=%s&timeformat=unixtime&timezone=GMT&forecast_days=3",
+                Lat, Lon, Celsius ? "celsius" : "fahrenheit", Celsius ? "kmh" : "mph");
   return url;
 }
 
@@ -135,6 +146,18 @@ bool parse_weather(const std::string &Text, WEATHER &Into, std::string &Problem)
 
   got.NOW_TEMP = current["temperature_2m"].get<double>();
   got.NOW_SKY = sky_of_code((int)number_or(current, "weather_code", 3));
+  if (current.contains("wind_speed_10m") && current["wind_speed_10m"].is_number() && current.contains("wind_direction_10m") &&
+      current["wind_direction_10m"].is_number())
+  {
+    const double speed = current["wind_speed_10m"].get<double>();
+    const double from = current["wind_direction_10m"].get<double>();
+    if (std::isfinite(speed) && std::isfinite(from) && speed >= 0 && speed < 1000)         // (a wind that is not a number, or not a wind, is no wind shown)
+    {
+      got.HAVE_WIND = true;
+      got.WIND_SPEED = speed;
+      got.WIND_FROM_DEG = std::fmod(std::fmod(from, 360.0) + 360.0, 360.0);
+    }
+  }
   const json &times = hourly["time"];
   const json &temps = hourly["temperature_2m"];
   const json *rains = (hourly.contains("precipitation_probability") && hourly["precipitation_probability"].is_array()) ? &hourly["precipitation_probability"] : nullptr;

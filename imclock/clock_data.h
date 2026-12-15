@@ -42,8 +42,14 @@ struct WEATHER
   double TAKEN_AT = 0;             // unix time it was fetched (set by the caller)
   double NOW_TEMP = 0;
   SKY NOW_SKY = SKY::CLEAR;
+  bool HAVE_WIND = false;          // the page gave the wind (then the next two mean something)
+  double WIND_SPEED = 0;           // in the unit asked for: miles an hour with Fahrenheit, kilometres an hour with Celsius
+  double WIND_FROM_DEG = 0;        // the way it comes FROM, degrees clockwise from north (0 to under 360): 270 is a west wind
   std::vector<HOUR> HOURS;         // every hour from the first the page has
 };
+
+// The point of the compass a direction in degrees is nearest to, of eight: "N", "NE", "E", "SE", "S", "SW", "W", "NW".
+std::string compass_point(double Degrees);
 
 // The address to ask for (the position is rounded to about 1 km: no more is needed, and no more is sent).  Fahrenheit or Celsius.
 std::string weather_url(double Lat, double Lon, bool Celsius);
